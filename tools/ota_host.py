@@ -99,7 +99,7 @@ def main():
     global ACK_TIMEOUT
     parser=argparse.ArgumentParser(description="OTA上位机,带START启动包&END包")
     parser.add_argument("--port",required=True,help="UART COM NUM")
-    parser.add_argument("--file",required=True,help="BIN FILE PATH")
+    parser.add_argument("--file",required=True,help="BIN FILE")
     parser.add_argument("--baud",type=int,default=115200,help="UART BAUD,默认115200")
     parser.add_argument("--ack-timeout",type=float,default=ACK_TIMEOUT,help="等待ACK超时秒数,默认3.0")
     parser.add_argument("--start-delay",type=float,default=0.3,help="复位后等待bootloader就绪的秒数,默认0.3")
