@@ -45,6 +45,7 @@ bool IWDG_CheckAllTask(void)
         }
         return true;
     }
+    return true;
 }
 
 void IWDG_FeedDog(void)

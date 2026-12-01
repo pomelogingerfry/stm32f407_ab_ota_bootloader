@@ -5,7 +5,7 @@
 1.原来的循环每轮只调用一次 OTA_Protocol_Parse(),解析完后只看最后一帧的 ota_packet,然后调用一次 StateMachine_OneFrameReceived(),
 导致只会留下最后一帧的ota_packet
 
-2.main()中用来存放DMA搬运数据的rx_buffer设置过小,低于一帧的最大字节数,导致传输数据不全,导致传START数据时因为字节数少没有异常,而DATA
+2.main()中用来存放DMA搬运数据的rx_buffer设置过小,低于一帧的最大字节数,导致传输数据不全,导致传START数据时因为字节数少没有异常,而传输DATA
 数据时就会丢失大部分数据及帧尾部的CRC32校验
 
 3.(另外提醒)附问题2,DMA是以CIRCULAR模式挂载在rx_buffer上,DMA填满缓冲后,只有NORMAL模式下才能复位状态并回调HAL_UARTEx_RxEventCallback,
