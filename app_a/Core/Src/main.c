@@ -25,7 +25,8 @@ UART_HandleTypeDef huart3;
 #include "flash_partition.h"
 #include "hardfault_capture.h"
 #include <stdio.h>
-#include "can_app.h"
+#include "can_port.h"
+#include "can_handler.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -68,6 +69,7 @@ int fputc(int ch, FILE *f) {
     HAL_UART_Transmit(&huart3, (uint8_t *)&ch, 1, 0xFFFF);
     return ch;
 }
+
 /* USER CODE END 0 */
 
 /**
@@ -105,6 +107,7 @@ int main(void)
   MX_USART3_UART_Init();
   MX_CAN1_Init();
   /* USER CODE BEGIN 2 */
+  can_port_init(CAN_ADDR_BOARD_A);
 printf("\r\n=== APP Started Successfully! ===\r\n");
 printf("\r\n===CAN RECEIVER READY===\r\n");
 //printf("going to inject app instead\r\n");
@@ -120,7 +123,11 @@ printf("\r\n===CAN RECEIVER READY===\r\n");
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-   CAN_App_Process();
+    can_core_rx_poll(&g_can_node);
+    can_core_tx_poll(&g_can_node);
+    can_port_health_monitor();
+    app_can_task();
+
 
   }
   /* USER CODE END 3 */
@@ -194,9 +201,9 @@ static void MX_CAN1_Init(void)
   hcan1.Init.TimeSeg1 = CAN_BS1_16TQ;
   hcan1.Init.TimeSeg2 = CAN_BS2_4TQ;
   hcan1.Init.TimeTriggeredMode = DISABLE;
-  hcan1.Init.AutoBusOff = DISABLE;
+  hcan1.Init.AutoBusOff = ENABLE;
   hcan1.Init.AutoWakeUp = DISABLE;
-  hcan1.Init.AutoRetransmission = DISABLE;
+  hcan1.Init.AutoRetransmission = ENABLE;
   hcan1.Init.ReceiveFifoLocked = DISABLE;
   hcan1.Init.TransmitFifoPriority = DISABLE;
   if (HAL_CAN_Init(&hcan1) != HAL_OK)

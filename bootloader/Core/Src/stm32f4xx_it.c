@@ -70,6 +70,7 @@ extern UART_HandleTypeDef huart3;
 /**
   * @brief This function handles Non maskable interrupt.
   */
+
 void NMI_Handler(void)
 {
   /* USER CODE BEGIN NonMaskableInt_IRQn 0 */
@@ -85,6 +86,7 @@ void NMI_Handler(void)
 /**
   * @brief This function handles Hard fault interrupt.
   */
+#ifdef HH
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
@@ -96,7 +98,7 @@ void HardFault_Handler(void)
     /* USER CODE END W1_HardFault_IRQn 0 */
   }
 }
-
+#endif
 /**
   * @brief This function handles Memory management fault.
   */

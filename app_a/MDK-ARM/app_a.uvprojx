@@ -597,14 +597,34 @@
           <GroupName>Can</GroupName>
           <Files>
             <File>
-              <FileName>can_app.c</FileName>
+              <FileName>can_core.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\can\can_app.c</FilePath>
+              <FilePath>..\..\can\can_core.c</FilePath>
             </File>
             <File>
-              <FileName>can_app.h</FileName>
+              <FileName>can_core.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\..\can\can_app.h</FilePath>
+              <FilePath>..\..\can\can_core.h</FilePath>
+            </File>
+            <File>
+              <FileName>can_handler.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\can\can_handler.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_handler.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\can\can_handler.h</FilePath>
+            </File>
+            <File>
+              <FileName>can_port.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\can\can_port.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\can\can_port.h</FilePath>
             </File>
             <File>
               <FileName>can_protocol.h</FileName>

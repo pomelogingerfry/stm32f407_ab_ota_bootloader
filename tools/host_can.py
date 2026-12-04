@@ -2,11 +2,10 @@ import time
 import can
 
 CAN_INTERFACE="pcan"
-CAN_CHANNEL="PCAN_USBBUS1"    #通信与硬件配置
+CAN_CHANNEL="PCAN_USBBUS1"
 CAN_BITRATE="500000"
 
 
-#协议宏定义
 CAN_ADDR_HOST=0x00
 CAN_ADDR_BOARD_A=0x01
 CAN_ADDR_BOARD_B=0x02
@@ -24,12 +23,12 @@ CAN_PACKET_MAX_LEN=CAN_FRAG_SIZE*CAN_FRAG_MAX
 CAN_ACK_OK=0x00
 CAN_ACK_RETRY=0x01
 
-REASM_TIMEOUT_MS=0.100
-TX_ACK_TIMEOUT_MS=0.050
+REASM_TIMEOUT_S=0.200
+TX_ACK_TIMEOUT_S=0.100
 TX_MAX_RETRY=3
+FRAG_GAP_S=0.002
 
 
-#位运算函数
 def can_id_pack(src,dst,msg_type):
     return ((src&0xFF)<<16)|((dst&0xFF)<<8)|(msg_type&0xFF)
 def can_id_get_src(ext_id):
@@ -45,34 +44,33 @@ def frag_get_seq(b0):
 def frag_get_total(b0):
     return b0&0x0F
 
-#核心全局变量
 tx_pending=dict()
-reasm_pool=dict()             # dict() 等同于 {} : 字典
+reasm_pool=dict()
 pkt_seq_counter=0
+
+def bus_send(bus,ext_id,data):
+    bus.send(can.Message(arbitration_id=ext_id,is_extended_id=True,data=bytes(data)))
 
 def send_frames(bus,dst,msg_type,pkt_seq,payload):
     ext_id=can_id_pack(CAN_ADDR_HOST,dst,msg_type)
     if len(payload)==0:
-        data=bytes([frag_hdr(0,1),pkt_seq,0])
-        bus.send(can.Message(arbitration_id=ext_id,is_extended_id=True,data=data))
+        bus_send(bus,ext_id,[frag_hdr(0,0),pkt_seq,0]+[0]*5)
         return
     total=(len(payload)+CAN_FRAG_SIZE-1)//CAN_FRAG_SIZE
     for i in range(total):
         offset=i*CAN_FRAG_SIZE
         chunk=payload[offset:offset+CAN_FRAG_SIZE]
-        hdr=bytes([frag_hdr(i,total),pkt_seq,len(chunk)])
-        data=hdr+chunk
-        bus.send(can.Message(arbitration_id=ext_id,is_extended_id=True,data=data))
+        data=[frag_hdr(i,total),pkt_seq,len(chunk)]+list(chunk)
+        bus_send(bus,ext_id,data+[0]*(8-len(data)))
+        time.sleep(FRAG_GAP_S)
 
 def send_packet(bus,dst,msg_type,payload):
     global pkt_seq_counter
     seq=pkt_seq_counter
     pkt_seq_counter=(pkt_seq_counter+1)&0xFF
-    if dst==CAN_ADDR_BCAST or msg_type==CAN_TYPE_HEARTBEAT:  
-        #如果是广播,心跳,空包:直接发,不进pending队列
+    if dst==CAN_ADDR_BCAST or msg_type==CAN_TYPE_HEARTBEAT or len(payload)==0:
         send_frames(bus,dst,msg_type,seq,payload)
         return
-        #单播数据:加入pending队列
     tx_pending[seq]={"dst":dst,
                      "type":msg_type,
                      "payload":payload,
@@ -84,8 +82,7 @@ def send_packet(bus,dst,msg_type,payload):
 
 def send_ack(bus,dst,pkt_seq,status):
     ext_id=can_id_pack(CAN_ADDR_HOST,dst,CAN_TYPE_ACK)
-    data=bytes([pkt_seq,status])
-    bus.send(can.Message(arbitration_id=ext_id,is_extended_id=True,data=data))
+    bus_send(bus,ext_id,[pkt_seq,status]+[0]*6)
 
 def handle_rx_data(bus,src,dst,data):
     if len(data)<CAN_FRAG_HDR_LEN:
@@ -99,7 +96,6 @@ def handle_rx_data(bus,src,dst,data):
         return
     key=(src,pkt_seq)
     if seq==0:
-        #若是首帧,或者遇到乱序的新包,重建上下文
         reasm_pool[key]={"buf":bytearray(),
                          "last_tick":time.time(),
                          "total":total,
@@ -107,17 +103,20 @@ def handle_rx_data(bus,src,dst,data):
     if key not in reasm_pool:
         return
     ctx=reasm_pool[key]
+    if ctx["total"]!=total:
+        del reasm_pool[key]
+        return
+    ctx["last_tick"]=time.time()
     if seq in ctx["recv_frag"]:
         return
     ctx["recv_frag"].add(seq)
     ctx["buf"].extend(data[CAN_FRAG_HDR_LEN:CAN_FRAG_HDR_LEN+clen])
-    ctx["last_tick"]=time.time()
     if seq==total-1:
         payload=bytes(ctx["buf"])
         print(f"\n[RX-OK] FROM:0x{src:02X} SEQ:{pkt_seq} LEN:{len(payload)} DATA:{payload.hex(' ')}")
+        del reasm_pool[key]
         if dst!=CAN_ADDR_BCAST:
             send_ack(bus,src,pkt_seq,CAN_ACK_OK)
-        del reasm_pool[key]
 
 def handle_ack(bus,src,data):
     if len(data)<2:
@@ -131,16 +130,32 @@ def handle_ack(bus,src,data):
         del tx_pending[pkt_seq]
     elif status==CAN_ACK_RETRY:
         print(f"[ACK-RETRY] 板子要求重传 SEQ:{pkt_seq}")
-        tx_pending[pkt_seq]["last_tick"]=time.time()-TX_ACK_TIMEOUT_MS
+        tx_pending[pkt_seq]["last_tick"]=time.time()-TX_ACK_TIMEOUT_S
+
+rx_total=0
+rx_by_src={}
+
+def report_bus(bus):
+    print(f"[BUS] 累计收帧:{rx_total} 按源地址:{ {hex(k):v for k,v in rx_by_src.items()} }")
+    try:
+        print(f"[BUS] state={bus.state}")
+    except Exception:
+        pass
 
 def handle_rx(bus,msg):
+    global rx_total
     if not msg.is_extended_id:
+        rx_total+=1
+        print(f"[RX-STD] ID:0x{msg.arbitration_id:03X} DATA:{bytes(msg.data).hex(' ')}")
         return
+    rx_total+=1
     ext_id=msg.arbitration_id
     data=bytes(msg.data)
     src=can_id_get_src(ext_id)
     dst=can_id_get_dst(ext_id)
     mtype=can_id_get_type(ext_id)
+    rx_by_src[src]=rx_by_src.get(src,0)+1
+    print(f"[RX-RAW] ID:0x{ext_id:06X} SRC:{src:#04x} DST:{dst:#04x} TYPE:{mtype} DATA:{data.hex(' ')}")
     if dst!=CAN_ADDR_HOST and dst!=CAN_ADDR_BCAST:
         return
     if mtype==CAN_TYPE_DATA:
@@ -148,13 +163,13 @@ def handle_rx(bus,msg):
     elif mtype==CAN_TYPE_ACK:
         handle_ack(bus,src,data)
     elif mtype==CAN_TYPE_HEARTBEAT:
-        print(f"[RX-HB] FROM:0x{src:02X} DATA:{data.hex(' ')}")
+        print(f"[RX-HB] FROM:{src:#04x} DATA:{data.hex(' ')}")
 
 def tx_poll(bus):
     now=time.time()
     to_remove=[]
     for pkt_seq,p in tx_pending.items():
-        if now-p["last_tick"]<TX_ACK_TIMEOUT_MS:
+        if now-p["last_tick"]<TX_ACK_TIMEOUT_S:
             continue
         if p["retry"]>=TX_MAX_RETRY:
             print(f"[TX-LOST] 重传达到上限，丢弃 SEQ:{pkt_seq}")
@@ -171,7 +186,7 @@ def reasm_poll(bus):
     now=time.time()
     to_remove=[]
     for key,ctx in reasm_pool.items():
-        if now-ctx["last_tick"]>REASM_TIMEOUT_MS:
+        if now-ctx["last_tick"]>REASM_TIMEOUT_S:
             src,pkt_seq=key
             print(f"[RX-TMO] 半包超时，请求板子重传 SEQ:{pkt_seq}")
             send_ack(bus,src,pkt_seq,CAN_ACK_RETRY)
@@ -196,11 +211,12 @@ def main():
             tx_poll(bus)
             reasm_poll(bus)
             now=time.time()
-            if now-last_send_time>=2.0:
+            if now-last_send_time>=2.0 and not tx_pending:
                 last_send_time=now
                 test_payload=bytes([0x10,0xAA,0xBB,0xCC,0xDD,0xEE,0x11,0x22,0x33,0x44,0x55,0x66])
                 print("\n----发送测试单播数据包----")
                 send_packet(bus,CAN_ADDR_BOARD_A,CAN_TYPE_DATA,test_payload)
+                report_bus(bus)
     except KeyboardInterrupt:
         print("\n收到退出指令,关闭总线")
     finally:
