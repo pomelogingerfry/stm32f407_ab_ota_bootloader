@@ -339,9 +339,9 @@
             <v6Rtti>0</v6Rtti>
             <VariousControls>
               <MiscControls></MiscControls>
-              <Define>USE_HAL_DRIVER,STM32F407xx,BOOTLOADER</Define>
+              <Define>USE_HAL_DRIVER,STM32F407xx,BOOTLOADER,BOOT_OTA_TRANSPORT_CAN</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;../FLASH_DRIVER;../BOOT_OTA;../../app_a;../../app_b;../../falsh_parttion;../../firmware;../../hardfault_capture;../TASK_MONITOR</IncludePath>
+              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;../FLASH_DRIVER;../BOOT_OTA;../../app_a;../../app_b;../../falsh_parttion;../../firmware;../../hardfault_capture;../TASK_MONITOR;..\..\can</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -661,6 +661,16 @@
               <FileType>5</FileType>
               <FilePath>..\BOOT_OTA\ring_buffer.h</FilePath>
             </File>
+            <File>
+              <FileName>ota_app.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\BOOT_OTA\ota_app.c</FilePath>
+            </File>
+            <File>
+              <FileName>ota_app.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\BOOT_OTA\ota_app.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -680,6 +690,43 @@
         </Group>
         <Group>
           <GroupName>Can</GroupName>
+          <Files>
+            <File>
+              <FileName>can_core.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\can\can_core.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_core.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\can\can_core.h</FilePath>
+            </File>
+            <File>
+              <FileName>can_handler.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\can\can_handler.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_handler.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\can\can_handler.h</FilePath>
+            </File>
+            <File>
+              <FileName>can_port.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\can\can_port.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\can\can_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>can_protocol.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\can\can_protocol.h</FilePath>
+            </File>
+          </Files>
         </Group>
         <Group>
           <GroupName>::CMSIS</GroupName>

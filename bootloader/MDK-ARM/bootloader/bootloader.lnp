@@ -27,7 +27,11 @@
 "bootloader\boot_flag.o"
 "bootloader\state_machine.o"
 "bootloader\ring_buffer.o"
+"bootloader\ota_app.o"
 "bootloader\task_monitor_boot.o"
+"bootloader\can_core.o"
+"bootloader\can_handler.o"
+"bootloader\can_port.o"
 --library_type=microlib --strict --scatter "..\bootloader.sct"
 --summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
 --info sizes --info totals --info unused --info veneers

@@ -27,6 +27,7 @@ UART_HandleTypeDef huart3;
 #include <stdio.h>
 #include "can_port.h"
 #include "can_handler.h"
+#include "ota_app.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -80,7 +81,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-  SCB->VTOR = 0x08040000; 
+  SCB->VTOR = 0x08040000;
   __DSB();
   __ISB();
   /* USER CODE END 1 */
@@ -107,12 +108,9 @@ int main(void)
   MX_USART3_UART_Init();
   MX_CAN1_Init();
   /* USER CODE BEGIN 2 */
-  can_port_init(CAN_ADDR_BOARD_A);
+  OTA_AppInit();
 printf("\r\n=== APP Started Successfully! ===\r\n");
 printf("\r\n===CAN RECEIVER READY===\r\n");
-//printf("going to inject app instead\r\n");
-//void(*illegal_func)(void)=(void(*)(void))0xFFFFFFFE;
-//illegal_func();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -126,7 +124,7 @@ printf("\r\n===CAN RECEIVER READY===\r\n");
     can_core_rx_poll(&g_can_node);
     can_core_tx_poll(&g_can_node);
     can_port_health_monitor();
-    app_can_task();
+    OTA_AppTask();
 
 
   }

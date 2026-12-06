@@ -3,6 +3,4 @@
 
 #include "can_core.h"
 
-void app_can_task(void);
-
 #endif

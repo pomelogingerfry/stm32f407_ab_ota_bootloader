@@ -1,4 +1,5 @@
 #include "flash_driver.h"
+#include "stm32f4xx_hal_flash_ex.h"
 uint32_t Flash_GetSector(uint32_t addr)
 {
     if(addr>=0x08000000U&&addr<0x08004000U)return FLASH_SECTOR_0;
@@ -36,6 +37,46 @@ FLASH_STATUS_TYPE Flash_EraseSector(uint32_t addr)
     erase_settings.TypeErase=FLASH_TYPEERASE_SECTORS;
     erase_settings.Sector=sector_num;
     erase_settings.NbSectors=1U;
+    erase_settings.VoltageRange=FLASH_VOLTAGE_RANGE_3;
+    if(HAL_FLASHEx_Erase(&erase_settings,&err_sector)!=HAL_OK)
+    {
+        HAL_FLASH_Lock();
+        return FLASH_ERR_ERASE;
+    }
+    HAL_FLASH_Lock();
+    return FLASH_OK;
+}
+FLASH_STATUS_TYPE Flash_EraseSectors(uint32_t start_addr,uint32_t count)
+{
+    uint32_t sector_num;
+    uint32_t err_sector=0;
+
+    if(count==0U)
+    {
+        return FLASH_OK;
+    }
+    if(start_addr<FLASH_START_ADDR||start_addr>FLASH_END_ADDR)
+    {
+        return FLASH_ERR_ADDR;
+    }
+    if(start_addr>=BOOT_BASE&&start_addr<BOOT_BASE+BOOT_SIZE)
+    {
+        return FLASH_ERR_ADDR;
+    }
+    sector_num=Flash_GetSector(start_addr);
+    if(sector_num==0xFFFFFFFFU)
+    {
+        return FLASH_ERR_ADDR;
+    }
+    if((sector_num+count)>12U)
+    {
+        return FLASH_ERR_ADDR;
+    }
+    HAL_FLASH_Unlock();
+    FLASH_EraseInitTypeDef erase_settings={0};
+    erase_settings.TypeErase=FLASH_TYPEERASE_SECTORS;
+    erase_settings.Sector=sector_num;
+    erase_settings.NbSectors=count;
     erase_settings.VoltageRange=FLASH_VOLTAGE_RANGE_3;
     if(HAL_FLASHEx_Erase(&erase_settings,&err_sector)!=HAL_OK)
     {

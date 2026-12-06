@@ -83,3 +83,45 @@ void BootFlag_Write(boot_flag_ts *flag)
     uint32_t next_addr;
     Flash_Write(write_addr,(uint8_t*)flag,sizeof(boot_flag_ts),&next_addr);
 }
+
+void BootFlag_SetOtaPending(uint32_t req_id,uint32_t fw_size,
+    uint32_t fw_crc32,uint8_t want_slot)
+{
+    boot_flag_ts flag;
+
+    BootFlag_Read(&flag);
+    if(flag.active_slot!=SLOT_A&&flag.active_slot!=SLOT_B)
+    {
+        flag.active_slot=SLOT_A;
+    }
+    if(want_slot!=SLOT_A&&want_slot!=SLOT_B)
+    {
+        want_slot=(flag.active_slot==SLOT_A)?SLOT_B:SLOT_A;
+    }
+    if(want_slot==flag.active_slot)
+    {
+        want_slot=(flag.active_slot==SLOT_A)?SLOT_B:SLOT_A;
+    }
+    flag.pending_slot=want_slot;
+    flag.fw_size=fw_size;
+    flag.fw_crc32=fw_crc32;
+    flag.ota_req_id=req_id;
+    flag.ota_req_tick=HAL_GetTick();
+    flag.state=FLAG_STATE_OTA_PENDING;
+    BootFlag_Write(&flag);
+}
+
+void BootFlag_ClearOtaPending(void)
+{
+    boot_flag_ts flag;
+
+    BootFlag_Read(&flag);
+    if(flag.state==FLAG_STATE_OTA_PENDING)
+    {
+        flag.state=FLAG_STATE_IDLE;
+    }
+    flag.pending_slot=SLOT_NONE;
+    flag.ota_req_id=0;
+    flag.ota_req_tick=0;
+    BootFlag_Write(&flag);
+}

@@ -12,6 +12,7 @@
 #define FLAG_STATE_IDLE 0
 #define FLAG_STATE_TRIAL 1
 #define FLAG_STATE_CONFIRMED 2
+#define FLAG_STATE_OTA_PENDING 3
 
 typedef struct __attribute__((packed))
 {
@@ -23,14 +24,19 @@ typedef struct __attribute__((packed))
     uint32_t fw_size;
     uint32_t fw_crc32;
     uint32_t state;
+    uint32_t ota_req_id;
+    uint32_t ota_req_tick;
     uint32_t flag_crc;
     uint32_t reserved[5];
 } boot_flag_ts;
- 
-static uint32_t bootflag_CRC32_calc(const boot_flag_ts *flag);
 
 void BootFlag_Read(boot_flag_ts *flag);
 
 void BootFlag_Write(boot_flag_ts *flag);
+
+void BootFlag_SetOtaPending(uint32_t req_id,uint32_t fw_size,
+    uint32_t fw_crc32,uint8_t want_slot);
+
+void BootFlag_ClearOtaPending(void);
 
 #endif

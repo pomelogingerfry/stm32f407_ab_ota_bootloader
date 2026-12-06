@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include "can_protocol.h"
 
-#define CAN_RB_SIZE 32
+#define CAN_RB_SIZE 256
 #define REASM_POOL_SIZE 2
 #define REASM_TIMEOUT_MS 100
 #define TX_PENDING_SIZE 2
@@ -69,6 +69,10 @@ typedef struct{
 
 bool can_core_rb_push(CanNode_ts *node,const CanFrame_ts *f);
 
+bool can_core_pop(CanNode_ts *node,CanFrame_ts *f);
+
+void can_core_init(CanNode_ts *node,uint8_t local_addr);
+
 void can_core_rx_poll(CanNode_ts *node);
 
 void can_core_tx_poll(CanNode_ts *node);
@@ -80,6 +84,8 @@ const uint8_t *payload,uint16_t len);
 
 int can_port_send(uint32_t ext_id,const uint8_t *data,uint8_t dlc);
 
+void can_port_init(uint8_t local_addr);
+
 uint32_t can_port_get_tick(void);
 
 uint32_t can_port_error_state(void);
@@ -87,5 +93,7 @@ uint32_t can_port_error_state(void);
 void can_on_packet_received(uint8_t src,const uint8_t *data,uint16_t len);
 void can_on_packet_heartbeat(uint8_t src,const uint8_t *data,uint8_t dlc);
 void can_on_packet_result(uint8_t dst,uint8_t pkt_seq,uint8_t status);
+void can_on_ctrl_frame(uint32_t ext_id,const uint8_t *data,uint8_t dlc);
+void can_on_ota_frame(uint32_t ext_id,const uint8_t *data,uint8_t dlc);
 
 #endif

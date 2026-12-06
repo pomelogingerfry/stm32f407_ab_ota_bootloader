@@ -1,6 +1,15 @@
 #include "can_core.h"
 #include <string.h>
 
+void can_core_init(CanNode_ts *node,uint8_t local_addr)
+{
+    if(node==NULL)return;
+    memset(node,0,sizeof(CanNode_ts));
+    node->local_addr=local_addr;
+    node->rx_rb.head=0;
+    node->rx_rb.tail=0;
+}
+
 bool can_core_rb_push(CanNode_ts *node,const CanFrame_ts *f)
 {
     uint16_t next=(node->rx_rb.head+1)&(CAN_RB_SIZE-1);
@@ -243,6 +252,11 @@ static void handle_data(CanNode_ts *node,CanFrame_ts *f)
     can_on_packet_received(src,ra->buf,ra->received);
 }
 
+bool can_core_pop(CanNode_ts *node,CanFrame_ts *f)
+{
+    return rb_pop(&node->rx_rb,f);
+}
+
 void can_core_rx_poll(CanNode_ts *node)
 {
     CanFrame_ts f;
@@ -251,10 +265,18 @@ void can_core_rx_poll(CanNode_ts *node)
         node->last_rx_tick=can_port_get_tick();
         uint8_t type=CAN_ID_GET_TYPE(f.id);
 
+        if(((f.id>>24)&0xFF)==CAN_ID_OTA_PREFIX)
+        {
+            can_on_ota_frame(f.id,f.data,f.dlc);
+            continue;
+        }
+
         if(type==CAN_TYPE_DATA)handle_data(node,&f);
         else if(type==CAN_TYPE_ACK)handle_ack(node,&f);
         else if(type==CAN_TYPE_HEARTBEAT)
         {can_on_packet_heartbeat(CAN_ID_GET_SRC(f.id),f.data,f.dlc);}
+        else if(type==CAN_TYPE_CTRL)
+        {can_on_ctrl_frame(f.id,f.data,f.dlc);}
     }
 
     uint32_t now=can_port_get_tick();

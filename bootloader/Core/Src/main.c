@@ -28,6 +28,9 @@
 #include "ring_buffer.h"
 #include "stm32f4xx_hal.h"
 #include "task_monitor_boot.h"
+#ifdef BOOT_OTA_TRANSPORT_CAN
+#include "can_port.h"
+#endif
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -53,9 +56,11 @@ DMA_HandleTypeDef hdma_usart3_rx;
 DMA_HandleTypeDef hdma_usart3_tx;
 
 /* USER CODE BEGIN PV */
+#ifndef BOOT_OTA_TRANSPORT_CAN
 uint8_t rx_buffer[1200];
 Ring_Buffer_ts uart_tp;
 uint8_t parse_buffer[1200];
+#endif
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -114,6 +119,44 @@ printf("\r\n====================================\r\n");
 printf("Bootloader Started\r\n");
 printf("\r\n====================================\r\n");
 
+  /* USER CODE END 2 */
+
+  /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
+  /* USER CODE BEGIN STALL */
+
+#ifdef BOOT_OTA_TRANSPORT_CAN
+
+OTA_CanInit(OTA_DEFAULT_CAN_ADDR);
+
+StateMachine_Init();
+
+TaskMonitor_Init();
+
+while (1)
+{
+    can_core_tx_poll(&g_can_node);
+    can_port_health_monitor();
+    OTA_CanPoll();
+    TaskMonitor_Feed(TASK_ID_CAN_POLL);
+
+    if(ota_rx_flag)
+    {
+        ota_rx_flag=0;
+        StateMachine_OneFrameReceived();
+    }
+    TaskMonitor_Feed(TASK_ID_CAN_RX_CORE);
+    TaskMonitor_Feed(TASK_ID_PROTOCOL_PARSE);
+
+    StateMachine_Run();
+    TaskMonitor_Feed(TASK_ID_SM_RUN);
+    TaskMonitor_Feed(TASK_ID_SM_RECEIVE);
+
+    StateMachine_BootCtlPoll();
+}
+
+#else
+
 RingBuffer_Init(&uart_tp);
 
 StateMachine_Init();
@@ -123,10 +166,8 @@ TaskMonitor_Init();
 HAL_UARTEx_ReceiveToIdle_DMA(&huart3,rx_buffer,sizeof(rx_buffer));
 __HAL_DMA_DISABLE_IT(&hdma_usart3_rx,DMA_IT_HT);
 
-  /* USER CODE END 2 */
+  /* USER CODE END STALL */
 
-  /* Infinite loop */
-  /* USER CODE BEGIN WHILE */
   while (1)
   {
     StateMachine_Run();
@@ -168,6 +209,8 @@ __HAL_DMA_DISABLE_IT(&hdma_usart3_rx,DMA_IT_HT);
 
     /* USER CODE BEGIN 3 */
   }
+
+#endif
   /* USER CODE END 3 */
 }
 
@@ -239,9 +282,9 @@ static void MX_CAN1_Init(void)
   hcan1.Init.TimeSeg1 = CAN_BS1_16TQ;
   hcan1.Init.TimeSeg2 = CAN_BS2_4TQ;
   hcan1.Init.TimeTriggeredMode = DISABLE;
-  hcan1.Init.AutoBusOff = DISABLE;
+  hcan1.Init.AutoBusOff = ENABLE;
   hcan1.Init.AutoWakeUp = DISABLE;
-  hcan1.Init.AutoRetransmission = DISABLE;
+  hcan1.Init.AutoRetransmission = ENABLE;
   hcan1.Init.ReceiveFifoLocked = DISABLE;
   hcan1.Init.TransmitFifoPriority = DISABLE;
   if (HAL_CAN_Init(&hcan1) != HAL_OK)
@@ -329,6 +372,7 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+#ifndef BOOT_OTA_TRANSPORT_CAN
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart,uint16_t size)
 {
   if(huart->Instance==USART3)
@@ -354,7 +398,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
     __HAL_DMA_DISABLE_IT(&hdma_usart3_rx,DMA_IT_HT);
   }
 }
-
+#endif
 /* USER CODE END 4 */
 
 /**

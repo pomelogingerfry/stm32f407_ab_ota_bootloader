@@ -339,9 +339,9 @@
             <v6Rtti>0</v6Rtti>
             <VariousControls>
               <MiscControls></MiscControls>
-              <Define>USE_HAL_DRIVER,STM32F407xx</Define>
+              <Define>USE_HAL_DRIVER,STM32F407xx,OTA_APP_SIDE,BOOT_OTA_TRANSPORT_CAN</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;../../falsh_parttion;../../hardfault_capture;../IWDG_APP;..\..\can</IncludePath>
+              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;../../falsh_parttion;../../hardfault_capture;../IWDG_APP;..\..\can;..\..\bootloader\BOOT_OTA;..\..\bootloader\FLASH_DRIVER</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -630,6 +630,61 @@
               <FileName>can_protocol.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\can\can_protocol.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>BootOta</GroupName>
+          <Files>
+            <File>
+              <FileName>boot_flag.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\boot_flag.c</FilePath>
+            </File>
+            <File>
+              <FileName>boot_flag.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\boot_flag.h</FilePath>
+            </File>
+            <File>
+              <FileName>flash_driver.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\bootloader\FLASH_DRIVER\flash_driver.c</FilePath>
+            </File>
+            <File>
+              <FileName>flash_driver.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\bootloader\FLASH_DRIVER\flash_driver.h</FilePath>
+            </File>
+            <File>
+              <FileName>ota_protocol.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\ota_protocol.c</FilePath>
+            </File>
+            <File>
+              <FileName>ota_protocol.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\ota_protocol.h</FilePath>
+            </File>
+            <File>
+              <FileName>ota_app.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\ota_app.c</FilePath>
+            </File>
+            <File>
+              <FileName>ota_app.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\ota_app.h</FilePath>
+            </File>
+            <File>
+              <FileName>error_code.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\error_code.c</FilePath>
+            </File>
+            <File>
+              <FileName>error_code.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\bootloader\BOOT_OTA\error_code.h</FilePath>
             </File>
           </Files>
         </Group>

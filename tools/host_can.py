@@ -1,226 +1,273 @@
+import struct
 import time
+
 import can
 
 CAN_INTERFACE="pcan"
 CAN_CHANNEL="PCAN_USBBUS1"
 CAN_BITRATE="500000"
 
-
 CAN_ADDR_HOST=0x00
 CAN_ADDR_BOARD_A=0x01
 CAN_ADDR_BOARD_B=0x02
 CAN_ADDR_BCAST=0xFF
 
-CAN_TYPE_DATA=0x00
-CAN_TYPE_HEARTBEAT=0x01
-CAN_TYPE_ACK=0x02
+OTA_CAN_PREFIX=0x1A
+OTA_CAN_TYPE_DATA=0x03
+CAN_TYPE_CTRL=0x04
+CAN_TYPE_BOOT_CTL=0x05
 
-CAN_FRAG_HDR_LEN=3
-CAN_FRAG_SIZE=5
-CAN_FRAG_MAX=15
-CAN_PACKET_MAX_LEN=CAN_FRAG_SIZE*CAN_FRAG_MAX
-
-CAN_ACK_OK=0x00
-CAN_ACK_RETRY=0x01
-
-REASM_TIMEOUT_S=0.200
-TX_ACK_TIMEOUT_S=0.100
-TX_MAX_RETRY=3
+CAN_FRAME_DLC=8
+BYTES_PER_FRAME=6
+FRAG_LAST_SEQ=0xFFFF
+PACKET_BUF_LEN=1036
 FRAG_GAP_S=0.002
 
+OTA_CTRL_START=0x01
 
-def can_id_pack(src,dst,msg_type):
-    return ((src&0xFF)<<16)|((dst&0xFF)<<8)|(msg_type&0xFF)
-def can_id_get_src(ext_id):
-    return (ext_id>>16)&0xFF
-def can_id_get_dst(ext_id):
-    return (ext_id>>8)&0xFF
-def can_id_get_type(ext_id):
-    return ext_id&0xFF
-def frag_hdr(seq,total):
-    return ((seq&0x0F)<<4)|(total&0x0F)
-def frag_get_seq(b0):
-    return (b0>>4)&0x0F
-def frag_get_total(b0):
-    return b0&0x0F
+BOOT_ST_UPGRADE_REQ=0x01
+BOOT_ST_READY=0x10
+BOOT_ST_PROGRESS=0x11
+BOOT_ST_DONE=0x12
+BOOT_ST_ERROR=0x13
 
-tx_pending=dict()
-reasm_pool=dict()
-pkt_seq_counter=0
+BOOT_ST_NAME={
+    BOOT_ST_UPGRADE_REQ:"UPGRADE_REQ",
+    BOOT_ST_READY:"READY",
+    BOOT_ST_PROGRESS:"PROGRESS",
+    BOOT_ST_DONE:"DONE",
+    BOOT_ST_ERROR:"ERROR",
+}
 
-def bus_send(bus,ext_id,data):
-    bus.send(can.Message(arbitration_id=ext_id,is_extended_id=True,data=bytes(data)))
 
-def send_frames(bus,dst,msg_type,pkt_seq,payload):
-    ext_id=can_id_pack(CAN_ADDR_HOST,dst,msg_type)
-    if len(payload)==0:
-        bus_send(bus,ext_id,[frag_hdr(0,0),pkt_seq,0]+[0]*5)
-        return
-    total=(len(payload)+CAN_FRAG_SIZE-1)//CAN_FRAG_SIZE
-    for i in range(total):
-        offset=i*CAN_FRAG_SIZE
-        chunk=payload[offset:offset+CAN_FRAG_SIZE]
-        data=[frag_hdr(i,total),pkt_seq,len(chunk)]+list(chunk)
-        bus_send(bus,ext_id,data+[0]*(8-len(data)))
-        time.sleep(FRAG_GAP_S)
+def crc32(data):
+    crc=0xFFFFFFFF
+    for b in data:
+        crc^=b
+        for _ in range(8):
+            if crc&1:
+                crc=(crc>>1)^0xEDB88320
+            else:
+                crc>>=1
+    return crc^0xFFFFFFFF
 
-def send_packet(bus,dst,msg_type,payload):
-    global pkt_seq_counter
-    seq=pkt_seq_counter
-    pkt_seq_counter=(pkt_seq_counter+1)&0xFF
-    if dst==CAN_ADDR_BCAST or msg_type==CAN_TYPE_HEARTBEAT or len(payload)==0:
-        send_frames(bus,dst,msg_type,seq,payload)
-        return
-    tx_pending[seq]={"dst":dst,
-                     "type":msg_type,
-                     "payload":payload,
-                     "retry":0,
-                     "last_tick":time.time()
-                     }
-    print(f"[TX-PKT] SEQ:{seq} DST:0x{dst:02X} LEN:{len(payload)}")
-    send_frames(bus,dst,msg_type,seq,payload)
 
-def send_ack(bus,dst,pkt_seq,status):
-    ext_id=can_id_pack(CAN_ADDR_HOST,dst,CAN_TYPE_ACK)
-    bus_send(bus,ext_id,[pkt_seq,status]+[0]*6)
+def can_id_pack(src,dst,msg_type,int_prefix=0):
+    return ((int_prefix&0xFF)<<24)|((src&0xFF)<<16)|((dst&0xFF)<<8)|(msg_type&0xFF)
 
-def handle_rx_data(bus,src,dst,data):
-    if len(data)<CAN_FRAG_HDR_LEN:
-        return
-    b0=data[0]
-    seq=frag_get_seq(b0)
-    total=frag_get_total(b0)
-    pkt_seq=data[1]
-    clen=data[2]
-    if total==0 or clen>CAN_FRAG_SIZE or (CAN_FRAG_HDR_LEN+clen)>len(data):
-        return
-    key=(src,pkt_seq)
-    if seq==0:
-        reasm_pool[key]={"buf":bytearray(),
-                         "last_tick":time.time(),
-                         "total":total,
-                         "recv_frag":set()}
-    if key not in reasm_pool:
-        return
-    ctx=reasm_pool[key]
-    if ctx["total"]!=total:
-        del reasm_pool[key]
-        return
-    ctx["last_tick"]=time.time()
-    if seq in ctx["recv_frag"]:
-        return
-    ctx["recv_frag"].add(seq)
-    ctx["buf"].extend(data[CAN_FRAG_HDR_LEN:CAN_FRAG_HDR_LEN+clen])
-    if seq==total-1:
-        payload=bytes(ctx["buf"])
-        print(f"\n[RX-OK] FROM:0x{src:02X} SEQ:{pkt_seq} LEN:{len(payload)} DATA:{payload.hex(' ')}")
-        del reasm_pool[key]
-        if dst!=CAN_ADDR_BCAST:
-            send_ack(bus,src,pkt_seq,CAN_ACK_OK)
 
-def handle_ack(bus,src,data):
-    if len(data)<2:
-        return
-    pkt_seq=data[0]
-    status=data[1]
-    if pkt_seq not in tx_pending:
-        return
-    if status==CAN_ACK_OK:
-        print(f"[ACK-OK] 板子已收到 SEQ:{pkt_seq}")
-        del tx_pending[pkt_seq]
-    elif status==CAN_ACK_RETRY:
-        print(f"[ACK-RETRY] 板子要求重传 SEQ:{pkt_seq}")
-        tx_pending[pkt_seq]["last_tick"]=time.time()-TX_ACK_TIMEOUT_S
+def ota_build_packet(cmd,seq,payload):
+    body=struct.pack(">BHH",cmd,seq,len(payload))+payload
+    return bytes([0xAA,0xBB])+body+struct.pack(">I",crc32(body))
 
-rx_total=0
-rx_by_src={}
 
-def report_bus(bus):
-    print(f"[BUS] 累计收帧:{rx_total} 按源地址:{ {hex(k):v for k,v in rx_by_src.items()} }")
-    try:
-        print(f"[BUS] state={bus.state}")
-    except Exception:
-        pass
-
-def handle_rx(bus,msg):
-    global rx_total
-    if not msg.is_extended_id:
-        rx_total+=1
-        print(f"[RX-STD] ID:0x{msg.arbitration_id:03X} DATA:{bytes(msg.data).hex(' ')}")
-        return
-    rx_total+=1
-    ext_id=msg.arbitration_id
-    data=bytes(msg.data)
-    src=can_id_get_src(ext_id)
-    dst=can_id_get_dst(ext_id)
-    mtype=can_id_get_type(ext_id)
-    rx_by_src[src]=rx_by_src.get(src,0)+1
-    print(f"[RX-RAW] ID:0x{ext_id:06X} SRC:{src:#04x} DST:{dst:#04x} TYPE:{mtype} DATA:{data.hex(' ')}")
-    if dst!=CAN_ADDR_HOST and dst!=CAN_ADDR_BCAST:
-        return
-    if mtype==CAN_TYPE_DATA:
-        handle_rx_data(bus,src,dst,data)
-    elif mtype==CAN_TYPE_ACK:
-        handle_ack(bus,src,data)
-    elif mtype==CAN_TYPE_HEARTBEAT:
-        print(f"[RX-HB] FROM:{src:#04x} DATA:{data.hex(' ')}")
-
-def tx_poll(bus):
-    now=time.time()
-    to_remove=[]
-    for pkt_seq,p in tx_pending.items():
-        if now-p["last_tick"]<TX_ACK_TIMEOUT_S:
+def ota_parse_buffer(buf):
+    out=[]
+    idx=0
+    n=len(buf)
+    while idx+7<=n:
+        if buf[idx]!=0xAA or buf[idx+1]!=0xBB:
+            idx+=1
             continue
-        if p["retry"]>=TX_MAX_RETRY:
-            print(f"[TX-LOST] 重传达到上限，丢弃 SEQ:{pkt_seq}")
-            to_remove.append(pkt_seq)
-            continue
-        p["retry"]+=1
-        p["last_tick"]=now
-        print(f"[TX-RETRY] 超时重传 SEQ:{pkt_seq},第{p['retry']}次")
-        send_frames(bus,p["dst"],p["type"],pkt_seq,p["payload"])
-    for k in to_remove:
-        del tx_pending[k]
+        cmd=buf[idx+2]
+        seq=(buf[idx+3]<<8)|buf[idx+4]
+        length=(buf[idx+5]<<8)|buf[idx+6]
+        end=idx+7+length
+        if end+4>n:
+            break
+        payload=buf[idx+7:end]
+        recv_crc=struct.unpack(">I",buf[end:end+4])[0]
+        if recv_crc==crc32(buf[idx+2:end]):
+            out.append((cmd,seq,payload))
+            idx=end+4
+        else:
+            idx+=1
+    return out
 
-def reasm_poll(bus):
-    now=time.time()
-    to_remove=[]
-    for key,ctx in reasm_pool.items():
-        if now-ctx["last_tick"]>REASM_TIMEOUT_S:
-            src,pkt_seq=key
-            print(f"[RX-TMO] 半包超时，请求板子重传 SEQ:{pkt_seq}")
-            send_ack(bus,src,pkt_seq,CAN_ACK_RETRY)
-            to_remove.append(key)
-    for k in to_remove:
-        del reasm_pool[k]
 
-def main():
-    print(f"正在打开CAN设备(接口:{CAN_INTERFACE},通道:{CAN_CHANNEL})...")
-    try:
-        bus=can.Bus(interface=CAN_INTERFACE,channel=CAN_CHANNEL,bitrate=CAN_BITRATE)
-        print("CAN初始化完成,开始通信...\n")
-    except Exception as e:
-        print(f"打开CAN失败:{e}")
-        return
-    last_send_time=0.0
-    try:
+def boot_status_name(status):
+    if status in BOOT_ST_NAME:
+        return BOOT_ST_NAME[status]
+    return "0x%02X"%status
+
+
+def slot_name(slot):
+    if slot==0:
+        return "A"
+    if slot==1:
+        return "B"
+    return "?"
+
+
+class OtaBoard:
+
+    def __init__(self,board_addr=CAN_ADDR_BOARD_A,
+                 interface=CAN_INTERFACE,channel=CAN_CHANNEL,bitrate=CAN_BITRATE):
+        self.board_addr=board_addr
+        self.bus=can.Bus(interface=interface,channel=channel,bitrate=bitrate)
+        self.reset()
+
+    def reset(self):
+        self.req_id=0
+        self.ota_buf=bytearray()
+        self.ota_active=False
+        self.frag_expect=0
+        self.acks=[]
+        self.status_history=[]
+
+    def close(self):
+        try:
+            self.bus.shutdown()
+        except Exception:
+            pass
+
+    def send_raw(self,ext_id,data):
+        self.bus.send(can.Message(arbitration_id=ext_id,is_extended_id=True,
+                                  data=bytes(data)))
+
+    def send_fragmented(self,ext_id,payload,gap=FRAG_GAP_S):
+        total=(len(payload)+BYTES_PER_FRAME-1)//BYTES_PER_FRAME
+        for i in range(total):
+            off=i*BYTES_PER_FRAME
+            chunk=payload[off:off+BYTES_PER_FRAME]
+            frag_seq=FRAG_LAST_SEQ if i==total-1 else i
+            frame=bytes([frag_seq&0xFF,(frag_seq>>8)&0xFF])+chunk
+            frame=frame+b"\x00"*(CAN_FRAME_DLC-len(frame))
+            self.send_raw(ext_id,frame)
+            if gap>0:
+                time.sleep(gap)
+
+    def send_ctrl(self,req_id,fw_size,fw_crc,cmd=OTA_CTRL_START):
+        ext_id=can_id_pack(CAN_ADDR_HOST,self.board_addr,CAN_TYPE_CTRL)
+        payload=bytes([cmd])+struct.pack(">III",req_id,fw_size,fw_crc)
+        self.send_fragmented(ext_id,payload)
+
+    def send_packet(self,cmd,seq,payload=b"",gap=FRAG_GAP_S):
+        pkt=ota_build_packet(cmd,seq,payload)
+        if len(pkt)>PACKET_BUF_LEN:
+            raise ValueError("packet too long: %d > %d"%(len(pkt),PACKET_BUF_LEN))
+        ext_id=can_id_pack(CAN_ADDR_HOST,self.board_addr,OTA_CAN_TYPE_DATA,OTA_CAN_PREFIX)
+        self.send_fragmented(ext_id,pkt,gap)
+
+    def poll(self):
+        for _ in range(64):
+            msg=self.bus.recv(timeout=0)
+            if msg is None:
+                return
+            self.handle(msg)
+
+    def handle(self,msg):
+        if not msg.is_extended_id:
+            return
+        ext_id=msg.arbitration_id
+        data=bytes(msg.data)
+        prefix=(ext_id>>24)&0xFF
+        dst=(ext_id>>8)&0xFF
+        mtype=ext_id&0xFF
+
+        if dst!=CAN_ADDR_HOST:
+            return
+        if prefix==OTA_CAN_PREFIX and (mtype==OTA_CAN_TYPE_DATA or mtype==CAN_TYPE_BOOT_CTL):
+            self.on_ota_frame(data,mtype)
+        elif mtype==CAN_TYPE_BOOT_CTL:
+            self.on_boot_ctl(data)
+
+    def on_boot_ctl(self,data):
+        if len(data)<15:
+            return
+        info={
+            "status":data[0],
+            "slot":data[1],
+            "err":data[2],
+            "req_id":struct.unpack(">I",data[3:7])[0],
+            "total":struct.unpack(">I",data[7:11])[0],
+            "done":struct.unpack(">I",data[11:15])[0],
+        }
+        if not self.status_history or self.status_history[-1]["status"]!=info["status"]:
+            self.status_history.append(info)
+
+    def on_ota_frame(self,data,mtype=OTA_CAN_TYPE_DATA):
+        if len(data)<2:
+            return
+        seq=data[0]|(data[1]<<8)
+        if seq==0:
+            self.ota_buf=bytearray()
+            self.ota_active=True
+            self.frag_expect=0
+        if not self.ota_active:
+            return
+        if seq!=FRAG_LAST_SEQ and seq!=self.frag_expect:
+            self.ota_active=False
+            return
+        self.ota_buf.extend(data[2:2+BYTES_PER_FRAME])
+        if len(self.ota_buf)>PACKET_BUF_LEN:
+            self.ota_active=False
+            return
+        if seq==FRAG_LAST_SEQ:
+            self.ota_active=False
+            buf=bytes(self.ota_buf)
+            if mtype==CAN_TYPE_BOOT_CTL:
+                self.on_boot_ctl(buf)
+                return
+            for cmd,ota_seq,payload in ota_parse_buffer(buf):
+                if cmd==0x04 and len(payload)>=1:
+                    self.acks.append((ota_seq,payload[0]))
+        else:
+            self.frag_expect+=1
+
+    def wait_ack(self,seq,timeout):
+        deadline=time.time()+timeout
         while True:
-            msg=bus.recv(timeout=0.01)
-            if msg is not None:
-                handle_rx(bus,msg)
-            tx_poll(bus)
-            reasm_poll(bus)
-            now=time.time()
-            if now-last_send_time>=2.0 and not tx_pending:
-                last_send_time=now
-                test_payload=bytes([0x10,0xAA,0xBB,0xCC,0xDD,0xEE,0x11,0x22,0x33,0x44,0x55,0x66])
-                print("\n----发送测试单播数据包----")
-                send_packet(bus,CAN_ADDR_BOARD_A,CAN_TYPE_DATA,test_payload)
-                report_bus(bus)
-    except KeyboardInterrupt:
-        print("\n收到退出指令,关闭总线")
-    finally:
-        bus.shutdown()
+            self.poll()
+            for ack_seq,status in self.acks:
+                if ack_seq==seq:
+                    return status==0
+            if time.time()>=deadline:
+                return None
+            time.sleep(0.002)
 
-if __name__=="__main__":
-    main()
+    def send_and_wait_ack(self,cmd,seq,payload=b"",timeout=1.5,retries=3):
+        for attempt in range(retries+1):
+            self.acks=[]
+            self.send_packet(cmd,seq,payload)
+            res=self.wait_ack(seq,timeout)
+            if res is True:
+                return True
+            if res is False:
+                print("[WARN] seq=%d 收到NACK,重发(%d/%d)"%(seq,attempt+1,retries))
+            elif attempt<retries:
+                print("[WARN] seq=%d 等待ACK超时,重发(%d/%d)"%(seq,attempt+1,retries))
+        return False
+
+    def wait_status(self,statuses,timeout,req_id=None):
+        deadline=time.time()+timeout
+        while True:
+            self.poll()
+            for ev in self.status_history:
+                if ev["status"] not in statuses:
+                    continue
+                if req_id is not None and ev["req_id"]!=req_id:
+                    continue
+                return ev
+            if time.time()>=deadline:
+                return None
+            time.sleep(0.002)
+
+    def find_status(self,req_id,status):
+        for ev in self.status_history:
+            if ev["status"]==status and ev["req_id"]==req_id:
+                return ev
+        return None
+
+    def print_history(self):
+        if not self.status_history:
+            print("  (没有收到板子任何状态)")
+            return
+        last=self.status_history[-1]
+        print("  板子最后状态: %s slot=%s"%(boot_status_name(last["status"]),slot_name(last["slot"])))
+        names=[]
+        for ev in self.status_history:
+            name=boot_status_name(ev["status"])
+            if name not in names:
+                names.append(name)
+        print("  状态轨迹: "+" -> ".join(names))

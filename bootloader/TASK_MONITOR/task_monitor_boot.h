@@ -4,7 +4,12 @@
 #include "stm32f4xx_hal.h"
 
 typedef enum{
+#ifdef BOOT_OTA_TRANSPORT_CAN
+    TASK_ID_CAN_POLL=0,
+    TASK_ID_CAN_RX_CORE,
+#else
     TASK_ID_RINGBUF=0,
+#endif
     TASK_ID_SM_RUN,
     TASK_ID_SM_RECEIVE,
     TASK_ID_PROTOCOL_PARSE,
