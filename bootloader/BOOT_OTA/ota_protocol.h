@@ -3,12 +3,7 @@
 #include "stm32f4xx_hal.h"
 #include "error_code.h"
 
-#if defined(BOOTLOADER)
 #define OTA_DEFAULT_CAN_ADDR 0x01U
-#else
-#define OTA_DEFAULT_CAN_ADDR 0x01U
-#endif
-
 #define OTA_BOOT_LEGACY_ADDR 0x00U
 
 #define OTA_HEADER_0 0xAA
@@ -78,7 +73,9 @@ void OTA_CanSendToHost(uint8_t type,const uint8_t *payload,uint16_t len);
 void OTA_CanInit(uint8_t local_addr);
 void OTA_CanPoll(void);
 void OTA_CanResetRx(void);
+
 void ota_can_rx_frame(uint8_t src,const uint8_t *data,uint8_t dlc);
+
 #endif
 
 #endif

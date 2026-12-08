@@ -164,7 +164,7 @@ int can_port_send(uint32_t ext_id,const uint8_t *data,uint8_t dlc)
         rqcp_mask=CAN_TSR_RQCP2;
     }
 
-    while((hcan1.Instance->TSR&ok_mask)==0)
+    while((hcan1.Instance->TSR&rqcp_mask)==0)
     {
         if(HAL_GetTick()-t0>20)
         {
@@ -172,9 +172,16 @@ int can_port_send(uint32_t ext_id,const uint8_t *data,uint8_t dlc)
             return -3;
         }
     }
-
-    hcan1.Instance->TSR=rqcp_mask;
-    return 0;
+    if(hcan1.Instance->TSR&ok_mask)
+    {
+        hcan1.Instance->TSR|=rqcp_mask;
+        return 0;
+    }
+    else
+    {
+        hcan1.Instance->TSR|=rqcp_mask;
+        return -4;
+    }
 }
 
 uint32_t can_port_get_tick(void){return HAL_GetTick();}
