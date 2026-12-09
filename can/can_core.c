@@ -275,8 +275,6 @@ void can_core_rx_poll(CanNode_ts *node)
         else if(type==CAN_TYPE_ACK)handle_ack(node,&f);
         else if(type==CAN_TYPE_HEARTBEAT)
         {can_on_packet_heartbeat(CAN_ID_GET_SRC(f.id),f.data,f.dlc);}
-        else if(type==CAN_TYPE_CTRL)
-        {can_on_ctrl_frame(f.id,f.data,f.dlc);}
     }
 
     uint32_t now=can_port_get_tick();

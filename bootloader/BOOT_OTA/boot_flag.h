@@ -27,7 +27,9 @@ typedef struct __attribute__((packed))
     uint32_t ota_req_id;
     uint32_t ota_req_tick;
     uint32_t flag_crc;
-    uint32_t reserved[5];
+    uint8_t retry_count;
+    uint8_t pad[3];
+    uint32_t reserved[4];
 } boot_flag_ts;
 
 void BootFlag_Read(boot_flag_ts *flag);

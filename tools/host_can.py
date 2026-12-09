@@ -21,7 +21,7 @@ CAN_FRAME_DLC=8
 BYTES_PER_FRAME=6
 FRAG_LAST_SEQ=0xFFFF
 PACKET_BUF_LEN=1036
-FRAG_GAP_S=0.002
+FRAME_GAP_S=0.002
 
 OTA_CTRL_START=0x01
 
@@ -125,7 +125,7 @@ class OtaBoard:
         self.bus.send(can.Message(arbitration_id=ext_id,is_extended_id=True,
                                   data=bytes(data)))
 
-    def send_fragmented(self,ext_id,payload,gap=FRAG_GAP_S):
+    def send_fragmented(self,ext_id,payload,gap=FRAME_GAP_S):
         total=(len(payload)+BYTES_PER_FRAME-1)//BYTES_PER_FRAME
         for i in range(total):
             off=i*BYTES_PER_FRAME
@@ -142,7 +142,7 @@ class OtaBoard:
         payload=bytes([cmd])+struct.pack(">III",req_id,fw_size,fw_crc)
         self.send_fragmented(ext_id,payload)
 
-    def send_packet(self,cmd,seq,payload=b"",gap=FRAG_GAP_S):
+    def send_packet(self,cmd,seq,payload=b"",gap=FRAME_GAP_S):
         pkt=ota_build_packet(cmd,seq,payload)
         if len(pkt)>PACKET_BUF_LEN:
             raise ValueError("packet too long: %d > %d"%(len(pkt),PACKET_BUF_LEN))

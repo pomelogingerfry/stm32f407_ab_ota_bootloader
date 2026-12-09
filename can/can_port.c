@@ -68,10 +68,19 @@ static void can_filters_config(uint8_t local_addr)
     can_filter_add(&hcan1,bank,0x00000000UL,0x00000000UL);
 }
 
+static void can_hw_reset(void)
+{
+    __HAL_RCC_CAN1_FORCE_RESET();
+    __HAL_RCC_CAN1_RELEASE_RESET();
+    __HAL_RCC_CAN1_CLK_ENABLE();
+}
+
 void can_port_init(uint8_t local_addr)
 {
     can_core_init(&g_can_node,local_addr);
     s_busoff_flag=0;
+
+    can_hw_reset();
 
     hcan1.Instance=CAN1;
 
@@ -93,14 +102,60 @@ void can_port_init(uint8_t local_addr)
 
     can_filters_config(local_addr);
 
-    if(HAL_CAN_Start(&hcan1)!=HAL_OK)
+    if(HAL_CAN_Start(&hcan1)==HAL_OK)
     {
-        printf("[CAN]Start FAILED state=%d err=0x%08X MSR=0x%08X\r\n",
-            (int)hcan1.State,(unsigned)HAL_CAN_GetError(&hcan1),
-            (unsigned)hcan1.Instance->MSR);
-        return;
+        printf("[CAN]Start OK\r\n");
     }
-    printf("[CAN]Start OK\r\n");
+    else
+    {
+        printf("[CAN]Start FAILED, state=%d err=0x%08X MSR=0x%08X\r\n",
+            (int)hcan1.State,(unsigned)HAL_CAN_GetError(&hcan1),
+            (unsigned)CAN1->MSR);
+
+        can_hw_reset();
+
+        hcan1.State=HAL_CAN_STATE_RESET;
+        hcan1.ErrorCode=HAL_CAN_ERROR_NONE;
+
+        if(HAL_CAN_Init(&hcan1)!=HAL_OK)
+        {
+            printf("[CAN]Reinit FAILED\r\n");
+            return;
+        }
+
+        can_filters_config(local_addr);
+
+        if(HAL_CAN_Start(&hcan1)==HAL_OK)
+        {
+            printf("[CAN]Start OK after hw reset\r\n");
+        }
+        else
+        {
+            printf("[CAN]Start STILL FAILED MSR=0x%08X\r\n",(unsigned)CAN1->MSR);
+
+            CLEAR_BIT(CAN1->MCR,CAN_MCR_SLEEP);
+            CLEAR_BIT(CAN1->MCR,CAN_MCR_INRQ);
+            {
+                uint32_t guard=200000U;
+                while((CAN1->MSR&CAN_MSR_INAK)!=0U)
+                {
+                    if(--guard==0U)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if((CAN1->MSR&CAN_MSR_INAK)!=0U)
+            {
+                printf("[CAN]Manual Wake FAILED MSR=0x%08X\r\n",(unsigned)CAN1->MSR);
+                return;
+            }
+
+            hcan1.State=HAL_CAN_STATE_LISTENING;
+            printf("[CAN]Start OK (manual wake) MSR=0x%08X\r\n",(unsigned)CAN1->MSR);
+        }
+    }
 
     HAL_CAN_ActivateNotification(&hcan1,
         CAN_IT_RX_FIFO0_MSG_PENDING|
@@ -114,8 +169,13 @@ void can_port_deinit(void)
         CAN_IT_RX_FIFO0_MSG_PENDING|
         CAN_IT_TX_MAILBOX_EMPTY|
         CAN_IT_BUSOFF);
+
+    can_hw_reset();
+
     HAL_CAN_Stop(&hcan1);
     HAL_CAN_DeInit(&hcan1);
+    __HAL_RCC_CAN1_FORCE_RESET();
+    __HAL_RCC_CAN1_RELEASE_RESET();
     __HAL_CAN_CLEAR_FLAG(&hcan1,CAN_FLAG_ERRI);
     s_busoff_flag=0;
 }

@@ -93,7 +93,6 @@ uint32_t can_port_error_state(void);
 void can_on_packet_received(uint8_t src,const uint8_t *data,uint16_t len);
 void can_on_packet_heartbeat(uint8_t src,const uint8_t *data,uint8_t dlc);
 void can_on_packet_result(uint8_t dst,uint8_t pkt_seq,uint8_t status);
-void can_on_ctrl_frame(uint32_t ext_id,const uint8_t *data,uint8_t dlc);
 void can_on_ota_frame(uint32_t ext_id,const uint8_t *data,uint8_t dlc);
 
 #endif

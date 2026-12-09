@@ -17,6 +17,10 @@ OTA_HEAD_0=0xAA
 OTA_HEAD_1=0xBB
 OTA_MAX_DATA_LEN=256
 
+APP_A_BASE=0x08040000
+APP_B_BASE=0x08080000
+SLOT_SIZE=0x00040000
+
 OTA_CMD_START=0x01
 OTA_CMD_DATA=0x02
 OTA_CMD_END=0x03
@@ -26,8 +30,6 @@ ACK_TIMEOUT=3.0
 MAX_RETRY=3
 ACK_LEN=6
 
-CAN_ACK_TIMEOUT=1.5
-CAN_FRAG_GAP=0.0005
 
 
 def clac_zlib_crc32(body_bytes:bytes)->int:
@@ -175,13 +177,35 @@ def run_uart(args):
 def wait_ready(board,req_id,timeout):
     deadline=time.time()+timeout
     while True:
-        ready=board.find_status(req_id,BOOT_ST_READY)
-        if ready is not None:
-            return ready
+        if req_id is None:
+            for ev in board.status_history:
+                if ev["status"]==BOOT_ST_READY:
+                    return ev
+        else:
+            ready=board.find_status(req_id,BOOT_ST_READY)
+            if ready is not None:
+                return ready
         if time.time()>=deadline:
             return None
         board.poll()
         time.sleep(0.002)
+
+
+def relocate_image(data,src_base,dst_base):
+    if src_base==dst_base:
+        return data
+
+    buf=bytearray(data)
+    delta=dst_base-src_base
+    fixed=0
+    for off in range(0,len(buf)-3,4):
+        v=struct.unpack_from("<I",buf,off)[0]
+        if src_base<=v<src_base+SLOT_SIZE:
+            struct.pack_into("<I",buf,off,(v+delta)&0xFFFFFFFF)
+            fixed+=1
+    if fixed:
+        print(f"[INFO]重定位 {fixed}处指针:0x{src_base:08X} -> 0x{dst_base:08X}")
+    return bytes(buf)
 
 
 def run_can(args):
@@ -215,57 +239,31 @@ def run_can(args):
     print(f"[INFO] 升级请求号 req_id=0x{req_id:08X} 目标板地址=0x{board_addr:02X}")
 
     try:
-        if args.resume:
-            print("\n=====跳过请求阶段,直接进入数据阶段=====")
-        else:
-            print("\n=====阶段1: 发送升级请求(APP或Bootloader均可处理)=====")
-            answered=False
-            for attempt in range(args.req_retries):
-                board.send_ctrl(req_id,fw_total_len,fw_total_crc)
-                print(f"[TX] CTRL REQ 0x{req_id:08X} (第{attempt+1}次)")
-                ev=board.wait_status([BOOT_ST_UPGRADE_REQ,BOOT_ST_READY],args.req_timeout,req_id)
-                if ev is not None:
-                    print(f"[OK] 板子已响应:{boot_status_name(ev['status'])}")
-                    answered=True
-                    break
-            if not answered:
-                print("[ERROR] 板子没有响应升级请求,检查CAN连接/波特率/地址")
-                return 1
+        if args.status_only:
+            print("\n=====--status-only: 只监听板子状态=====")
+            deadline=time.time()+args.status_watch
+            while time.time()<deadline:
+                board.poll()
+                time.sleep(0.01)
+            board.print_history()
+            return 0
 
-            if args.status_only:
-                print("\n=====--status-only: 只查看板子状态,不发送固件=====")
-                deadline=time.time()+args.status_watch
-                while time.time()<deadline:
-                    board.poll()
-                    time.sleep(0.01)
-                board.print_history()
-                return 0
-
-        print("\n=====阶段2: 等待Bootloader就绪(收到READY)=====")
-        ready=wait_ready(board,req_id,args.ready_timeout)
+        print("\n=====阶段1: 等待Bootloader就绪(收到READY)=====")
+        print("[INFO] 请先让板子进入Bootloader(断电重启时bootloader会等待5秒)")
+        ready=wait_ready(board,None,args.ready_timeout)
         if ready is None:
-            if args.resume:
-                print("[INFO] 没有等到READY,仍然尝试直接发送数据")
-            else:
-                print("[ERROR] Bootloader没有进入就绪状态,升级中止")
-                board.print_history()
-                return 1
-        else:
-            print(f"[OK] Bootloader就绪,目标槽位:{slot_name(ready['slot'])}")
-
-        fw_sp,fw_pc=struct.unpack("<II",fw_data[:8])
-        if (fw_pc&0xFFFFFFFE)>=0x08080000:
-            bin_slot=1
-        else:
-            bin_slot=0
-        print(f"[INFO] 固件镜像链接槽位:{slot_name(bin_slot)} (PC=0x{fw_pc:08X})")
-
-        if bin_slot!=ready["slot"]:
-            print(f"[ERROR] 固件槽位不匹配")
-            print(f"        固件是为 Slot {slot_name(bin_slot)} 构建的")
-            print(f"        Bootloader 要写入 Slot {slot_name(ready['slot'])}")
-            print(f"        请换用 {'app_a.bin' if ready['slot']==0 else 'app_b.bin'}")
+            print("[ERROR] 没有等到Bootloader,请确认:")
+            print("        1. 板子已进入Bootloader(上电后5秒内)")
+            print("        2. CAN接线和波特率正确")
+            board.print_history()
             return 1
+        print(f"[OK] Bootloader就绪,目标槽位:{slot_name(ready['slot'])}")
+
+        target_base=APP_A_BASE if ready["slot"]==0 else APP_B_BASE
+        other_base=APP_B_BASE if ready["slot"]==0 else APP_A_BASE
+        fw_data=relocate_image(fw_data,other_base,target_base)
+        fw_total_crc=clac_whole_firmware_crc32(fw_data)
+        print(f"[INFO] 已重定位到 0x{target_base:08X},CRC32:0x{fw_total_crc:08X}")
 
         print("\n=====阶段3: 发送固件数据=====")
         seq_num=0
@@ -303,13 +301,13 @@ def run_can(args):
         else:
             print("[OK] END已应答")
 
-        ev=board.wait_status([BOOT_ST_DONE,BOOT_ST_ERROR],args.verify_timeout,req_id)
+        ev=board.wait_status([BOOT_ST_DONE,BOOT_ST_ERROR],args.verify_timeout,None)
         if ev is not None:
             print(f"[RESULT] {boot_status_name(ev['status'])}")
         else:
             board.print_history()
         print("\n[INFO] 已发送完毕,Bootloader会写入Trial标志并重启运行新固件")
-        print("[INFO] 新固件需要在APP里确认一次,否则连续3次试运行失败会自动回滚")
+        print("[INFO] APP启动时会自动把Trial确认为正式版本")
         return 0
     finally:
         board.close()

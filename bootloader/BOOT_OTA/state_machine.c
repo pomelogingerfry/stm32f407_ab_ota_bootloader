@@ -68,6 +68,44 @@ static uint32_t Calc_FlashCRC32(uint32_t start_addr,uint32_t size)
     return ~crc;
 }
 
+static uint8_t SlotVectorOk(uint32_t slot_base)
+{
+    uint32_t sp=*(volatile uint32_t*)slot_base;
+    uint32_t pc=*(volatile uint32_t*)(slot_base+4);
+    uint32_t entry=pc&0xFFFFFFFEUL;
+
+    if(sp<0x20000000UL||sp>0x20020000UL)
+    {
+        return 0;
+    }
+    if(entry<slot_base||entry>=(slot_base+SLOT_SIZE))
+    {
+        return 0;
+    }
+    return 1;
+}
+
+static uint8_t SlotImageOk(uint32_t slot_base,const boot_flag_ts *flag)
+{
+    if(!SlotVectorOk(slot_base))
+    {
+        return 0;
+    }
+    if(flag==NULL)
+    {
+        return 1;
+    }
+    if(flag->fw_size==0||flag->fw_size>SLOT_SIZE)
+    {
+        return 1;
+    }
+    if(Calc_FlashCRC32(slot_base,flag->fw_size)!=flag->fw_crc32)
+    {
+        return 0;
+    }
+    return 1;
+}
+
 static void FeedAllTasks(void)
 {
     TaskMonitor_Feed(TASK_ID_SM_RUN);
@@ -111,22 +149,12 @@ static void JumpToApp(uint32_t app_addr)
  {
     uint32_t app_sp=*(volatile uint32_t*)app_addr;
     uint32_t app_pc=*(volatile uint32_t*)(app_addr+4);
-    uint32_t entry=app_pc&0xFFFFFFFEUL;
 
-    if(app_sp<0x20000000UL||app_sp>0x20020000UL)
+    if(!SlotVectorOk(app_addr))
     {
-        printf("[SM]Error:Invalid SP 0x%08X!Stay in Bootloader...\r\n",app_sp);
-        while(1)
-        {
-            AppInvalidLoop();
-        }
-    }
-
-    if(entry<app_addr||entry>=(app_addr+SLOT_SIZE))
-    {
-        printf("[SM]Error:Vector In Wrong Slot!SP=0x%08X PC=0x%08X Slot=0x%08X\r\n",
+        printf("[SM]Error:Invalid Vector SP=0x%08X PC=0x%08X Slot=0x%08X\r\n",
             app_sp,app_pc,app_addr);
-        printf("[SM]Firmware Not Built For This Slot, Stay in Bootloader\r\n");
+        printf("[SM]Stay in Bootloader...\r\n");
         while(1)
         {
             AppInvalidLoop();
@@ -135,10 +163,6 @@ static void JumpToApp(uint32_t app_addr)
 
     printf("[SM]Jumping to 0x%08X...\r\n",app_addr);
     HAL_Delay(100);
-
-#ifdef BOOT_OTA_TRANSPORT_CAN
-    can_port_deinit();
-#endif
 
     __disable_irq();
     for(uint32_t i=0;i<8;i++)
@@ -178,17 +202,10 @@ static void JumpToApp(uint32_t app_addr)
 
     if(sys_flag.state==FLAG_STATE_OTA_PENDING)
     {
-        uint8_t want=sys_flag.pending_slot;
-        if(want!=SLOT_A&&want!=SLOT_B)
-        {
-            want=(sys_flag.active_slot==SLOT_A)?SLOT_B:SLOT_A;
-        }
-        if(want==sys_flag.active_slot)
-        {
-            want=(sys_flag.active_slot==SLOT_A)?SLOT_B:SLOT_A;
-        }
-        sys_flag.pending_slot=want;
-        printf("[SM]OTA Pending Req:0x%08X,Wait For Host Data\r\n",sys_flag.ota_req_id);
+        sys_flag.state=FLAG_STATE_CONFIRMED;
+        sys_flag.pending_slot=SLOT_NONE;
+        sys_flag.ota_req_id=0;
+        BootFlag_Write(&sys_flag);
     }
 
     if(sys_flag.state==FLAG_STATE_TRIAL)
@@ -198,12 +215,7 @@ static void JumpToApp(uint32_t app_addr)
 
         uint32_t trial_addr=(sys_flag.pending_slot==SLOT_A)?APP_A_BASE:APP_B_BASE;
 
-        uint32_t sp=*(volatile uint32_t*)trial_addr;
-        uint32_t pc=*(volatile uint32_t*)(trial_addr+4);
-        uint32_t entry=pc&0xFFFFFFFEUL;
-
-        if(sp>=0x20000000&&sp<=0x20020000&&
-            entry>=trial_addr&&entry<(trial_addr+SLOT_SIZE))
+        if(SlotImageOk(trial_addr,&sys_flag))
         {
             if(sys_flag.try_count>=3){
                 printf("[SM]Trial Failed 3 times,Rolling Back!\r\n");
@@ -239,48 +251,33 @@ static void JumpToApp(uint32_t app_addr)
 
     switch(sm_ctx.state){
         case SM_STATE_IDLE:
-        if(sys_flag.state==FLAG_STATE_OTA_PENDING)
-        {
-            if(now-sm_ctx.timeout_tick>30000){
-                uint32_t jump_addr=(sys_flag.active_slot==SLOT_A)?APP_A_BASE:APP_B_BASE;
-                printf("[SM]OTA Wait Timeout,Jump to Active Slot %c\r\n",
-                sys_flag.active_slot==SLOT_A?'A':'B');
-                sys_flag.state=FLAG_STATE_IDLE;
-                sys_flag.pending_slot=SLOT_NONE;
-                sys_flag.ota_req_id=0;
-                BootFlag_Write(&sys_flag);
-                printf("[SM]OTA Request Expired\r\n");
-                JumpToApp(jump_addr);
-            }
-            break;
-        }
         if(now-sm_ctx.timeout_tick>5000){
             uint32_t jump_addr=(sys_flag.active_slot==SLOT_A)?APP_A_BASE:APP_B_BASE;
             uint32_t other_addr=(sys_flag.active_slot==SLOT_A)?APP_B_BASE:APP_A_BASE;
-            uint32_t sp=*(volatile uint32_t*)jump_addr;
-            uint32_t pc=*(volatile uint32_t*)(jump_addr+4);
-            uint32_t entry=pc&0xFFFFFFFEUL;
 
-            if(sp<0x20000000UL||sp>0x20020000UL||
-                entry<jump_addr||entry>=(jump_addr+SLOT_SIZE))
+            if(!SlotImageOk(jump_addr,&sys_flag))
             {
-                uint32_t sp2=*(volatile uint32_t*)other_addr;
-                uint32_t pc2=*(volatile uint32_t*)(other_addr+4);
-                uint32_t entry2=pc2&0xFFFFFFFEUL;
-
                 printf("[SM]Active Slot %c Invalid,Check Fallback\r\n",
                 sys_flag.active_slot==SLOT_A?'A':'B');
 
-                if(sp2>=0x20000000UL&&sp2<=0x20020000UL&&
-                    entry2>=other_addr&&entry2<(other_addr+SLOT_SIZE))
+                if(SlotImageOk(other_addr,&sys_flag)&&sys_flag.retry_count<3)
                 {
-                    printf("[SM]Fallback To Slot %c\r\n",
-                    sys_flag.active_slot==SLOT_A?'B':'A');
+                    sys_flag.retry_count++;
+                    printf("[SM]Fallback To Slot %c (Try %u)\r\n",
+                    sys_flag.active_slot==SLOT_A?'B':'A',
+                    (unsigned)sys_flag.retry_count);
                     sys_flag.active_slot=(sys_flag.active_slot==SLOT_A)?SLOT_B:SLOT_A;
                     sys_flag.pending_slot=SLOT_NONE;
                     sys_flag.state=FLAG_STATE_CONFIRMED;
                     BootFlag_Write(&sys_flag);
                     JumpToApp(other_addr);
+                }
+
+                if(sys_flag.retry_count>=3)
+                {
+                    printf("[SM]Fallback Exhausted,Clear Retry Counter\r\n");
+                    sys_flag.retry_count=0;
+                    BootFlag_Write(&sys_flag);
                 }
 
                 printf("[SM]Both Slots Invalid!Stay In Bootloader\r\n");
@@ -289,6 +286,12 @@ static void JumpToApp(uint32_t app_addr)
                 {
                     AppInvalidLoop();
                 }
+            }
+
+            if(sys_flag.retry_count!=0)
+            {
+                sys_flag.retry_count=0;
+                BootFlag_Write(&sys_flag);
             }
 
             printf("[SM]IDLE Timeout,Jump to Active Slot %c\r\n",
@@ -326,7 +329,6 @@ static void JumpToApp(uint32_t app_addr)
         }
         uint32_t fw_sp=*(volatile uint32_t*)sm_ctx.write_addr;
         uint32_t fw_pc=*(volatile uint32_t*)(sm_ctx.write_addr+4);
-        uint8_t slot_owner;
 
         if(fw_sp<0x20000000UL||fw_sp>0x20020000UL||(fw_pc&0x1UL)==0UL)
         {
@@ -337,22 +339,18 @@ static void JumpToApp(uint32_t app_addr)
             break;
         }
 
-        if((fw_pc&0xFFFFFFFEUL)>=APP_B_BASE)
         {
-            slot_owner=SLOT_B;
-        }
-        else
-        {
-            slot_owner=SLOT_A;
-        }
+            uint32_t vpc=*(volatile uint32_t*)(sm_ctx.write_addr+4);
 
-        if(slot_owner!=sm_ctx.target_slot)
-        {
-            printf("[SM]Verify Failed:Firmware Built For Slot %c,Target Slot %c\r\n",
-                slot_owner==SLOT_A?'A':'B',sm_ctx.target_slot==SLOT_A?'A':'B');
-            sm_ctx.err_code=BOOT_ST_ERROR;
-            Sm_ChangeState(SM_STATE_REJECT);
-            break;
+            if((vpc&0xFFFFFFFEUL)<sm_ctx.write_addr||
+                (vpc&0xFFFFFFFEUL)>=(sm_ctx.write_addr+SLOT_SIZE))
+            {
+                printf("[SM]Verify Failed:Vector Not In Slot(PC=0x%08X,Slot=0x%08X)\r\n",
+                    vpc,sm_ctx.write_addr);
+                sm_ctx.err_code=BOOT_ST_ERROR;
+                Sm_ChangeState(SM_STATE_REJECT);
+                break;
+            }
         }
 
         printf("[SM]Verify Success!Updating Flag to Trial\r\n");
@@ -492,8 +490,17 @@ void StateMachine_SendProgress(void)
     uint32_t total=sm_ctx.expected_size;
     uint32_t done=sm_ctx.total_received;
     uint8_t status=BOOT_ST_READY;
-    uint8_t slot=sys_flag.pending_slot;
+    uint8_t slot;
     uint8_t err=sm_ctx.err_code;
+
+    if(sm_ctx.state==SM_STATE_RECEIVING||sm_ctx.state==SM_STATE_VERIFY)
+    {
+        slot=sm_ctx.target_slot;
+    }
+    else
+    {
+        slot=(sys_flag.active_slot==SLOT_A)?SLOT_B:SLOT_A;
+    }
 
     payload[0]=status;
     payload[1]=slot;
@@ -516,37 +523,6 @@ void StateMachine_SendProgress(void)
     }
 
     OTA_CanSendToHost(CAN_TYPE_BOOT_CTL,payload,sizeof(payload));
-}
-
-void StateMachine_RequestUpgrade(uint32_t req_id,uint32_t fw_size,uint32_t fw_crc32)
-{
-    uint8_t want_slot;
-
-    if(sm_ctx.state!=SM_STATE_IDLE)
-    {
-        return;
-    }
-    if(fw_size==0||fw_size>SLOT_SIZE)
-    {
-        sm_ctx.err_code=BOOT_ST_ERROR;
-        printf("[SM]Upgrade Size Invalid:%u\r\n",fw_size);
-        return;
-    }
-
-    want_slot=(sys_flag.active_slot==SLOT_A)?SLOT_B:SLOT_A;
-    sys_flag.pending_slot=want_slot;
-    sys_flag.ota_req_id=req_id;
-    BootFlag_SetOtaPending(req_id,fw_size,fw_crc32,want_slot);
-
-    sm_ctx.expected_size=fw_size;
-    sm_ctx.expected_crc=fw_crc32;
-    sm_ctx.target_slot=want_slot;
-    sm_ctx.write_addr=(want_slot==SLOT_A)?APP_A_BASE:APP_B_BASE;
-    sm_ctx.total_received=0;
-    sm_ctx.err_code=0;
-    sm_ctx.timeout_tick=can_port_get_tick();
-    printf("[SM]Host Resumed Upgrade,Target Slot:%c,Wait For START\r\n",
-        want_slot==SLOT_A?'A':'B');
 }
 
 void StateMachine_BootCtlPoll(void)
