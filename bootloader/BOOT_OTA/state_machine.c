@@ -142,6 +142,7 @@ static void AppInvalidLoop(void)
     }
     StateMachine_Run();
     StateMachine_BootCtlPoll();
+    FeedAllTasks();
 #endif
 }
 

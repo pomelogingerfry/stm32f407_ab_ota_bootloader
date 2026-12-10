@@ -16,6 +16,10 @@ void OTA_AppInit(void)
     BootFlag_Read(&flag);
     s_hb_tick=HAL_GetTick();
 
+    printf("[APP]Flag magic=0x%08X seq=%u state=%u slot=%u crc=0x%08X\r\n",
+        (unsigned)flag.magic,(unsigned)flag.seq,(unsigned)flag.state,
+        (unsigned)flag.active_slot,(unsigned)flag.flag_crc);
+
     if(flag.state==FLAG_STATE_TRIAL)
     {
         flag.state=FLAG_STATE_CONFIRMED;
