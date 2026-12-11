@@ -71,6 +71,7 @@
 #define configTOTAL_HEAP_SIZE                    ((size_t)16384)
 #define configMAX_TASK_NAME_LEN                  ( 16 )
 #define configUSE_TRACE_FACILITY                 1
+#define configUSE_STATS_FORMATTING_FUNCTIONS     1
 #define configUSE_16_BIT_TICKS                   0
 #define configUSE_MUTEXES                        1
 #define configQUEUE_REGISTRY_SIZE                8
@@ -152,6 +153,62 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 header file. */
 /* USER CODE BEGIN 1 */
 #define configASSERT( x ) if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+
+#define traceTASK_SWITCHED_IN()
+#define traceTASK_SWITCHED_OUT()
+#define traceTASK_CREATE( pxNewTCB )
+#define traceTASK_DELETE( pxTaskToDelete )
+#define traceTASK_PRIORITY_SET( pxTask, uxNewPriority )
+#define traceTASK_SUSPEND( pxTaskToSuspend )
+#define traceTASK_RESUME( pxTaskToResume )
+#define traceISR_ENTER()
+#define traceISR_EXIT()
+#define traceISR_EXIT_TO_SCHEDULER()
+#define traceMALLOC( pvAddress, uiSize )
+#define traceFREE( pvAddress, uiSize )
+#define traceQUEUE_CREATE( pxNewQueue )
+#define traceQUEUE_CREATE_FAILED( ucQueueType )
+#define traceQUEUE_SEND( pxQueue )
+#define traceQUEUE_SEND_FAILED( pxQueue )
+#define traceQUEUE_RECEIVE( pxQueue )
+#define traceQUEUE_RECEIVE_FAILED( pxQueue )
+#define traceQUEUE_PEEK( pxQueue )
+#define traceQUEUE_DELETE( pxQueue )
+#define traceBLOCKING_ON_QUEUE_SEND( pxQueue )
+#define traceBLOCKING_ON_QUEUE_RECEIVE( pxQueue )
+#define traceTIMER_CREATE( pxNewTimer )
+#define traceTIMER_CREATE_FAILED()
+#define traceTIMER_COMMAND_SEND( xTimer, xMessageID, xMessageValueValue, xReturn )
+#define traceTIMER_EXPIRED( pxTimer )
+#define tracePEND_FUNC_CALL( xFunctionToPend, pvParameter1, ulParameter2, ret )
+#define traceSEMAPHORE_CREATE( pxNewSemphr )
+#define traceSEMAPHORE_CREATE_FAILED()
+#define traceSEMAPHORE_TAKE( xSemaphore )
+#define traceSEMAPHORE_TAKE_FAILED( xSemaphore )
+#define traceSEMAPHORE_GIVE( xSemaphore )
+#define traceTASK_NOTIFY_TAKE( uxIndex )
+#define traceTASK_NOTIFY_TAKE_BLOCK( uxIndex )
+#define traceTASK_NOTIFY_WAIT( uxIndex )
+#define traceTASK_NOTIFY_WAIT_BLOCK( uxIndex )
+#define traceTASK_NOTIFY( uxIndex )
+#define traceTASK_NOTIFY_FROM_ISR( uxIndex )
+#define traceTASK_NOTIFY_GIVE_FROM_ISR( uxIndex )
+#define traceSTREAM_BUFFER_CREATE( pxStreamBuffer, xIsMessageBuffer )
+#define traceSTREAM_BUFFER_CREATE_FAILED( xIsMessageBuffer )
+#define traceSTREAM_BUFFER_DELETE( xStreamBuffer )
+#define traceSTREAM_BUFFER_RESET( xStreamBuffer )
+#define traceSTREAM_BUFFER_SEND( xStreamBuffer, xBytesSent )
+#define traceSTREAM_BUFFER_SEND_FAILED( xStreamBuffer )
+#define traceSTREAM_BUFFER_SEND_FROM_ISR( xStreamBuffer, xBytesSent )
+#define traceSTREAM_BUFFER_RECEIVE( xStreamBuffer, xReceivedLength )
+#define traceSTREAM_BUFFER_RECEIVE_FAILED( xStreamBuffer )
+#define traceSTREAM_BUFFER_RECEIVE_FROM_ISR( xStreamBuffer, xReceivedLength )
+#define traceINCREASE_TICK_COUNT( x )
+#define traceLOW_POWER_IDLE_BEGIN()
+#define traceLOW_POWER_IDLE_END()
+#define traceTASK_INCREMENT_TICK( xTickCount )
+#define traceTASK_PRIORITY_INHERIT( pxTCB, uxPriorityOfBlockingTCB )
+#define traceTASK_PRIORITY_DISINHERIT( pxTCB, uxBasePriority )
 /* USER CODE END 1 */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS

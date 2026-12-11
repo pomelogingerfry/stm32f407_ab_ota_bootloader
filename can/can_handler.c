@@ -7,6 +7,10 @@
 #include "ota_protocol.h"
 #endif
 
+#ifdef OTA_APP_SIDE
+extern void otarx_notify(const uint8_t *data, uint16_t len);
+#endif
+
 void can_on_ota_frame(uint32_t ext_id,const uint8_t *data,uint8_t dlc)
 {
 #if defined(BOOT_OTA_TRANSPORT_CAN)
@@ -21,8 +25,13 @@ void can_on_ota_frame(uint32_t ext_id,const uint8_t *data,uint8_t dlc)
 void can_on_packet_received(uint8_t src,const uint8_t *data,uint16_t len)
 {
     (void)src;
+
+#ifdef OTA_APP_SIDE
+    otarx_notify(data,len);
+#else
     (void)data;
     (void)len;
+#endif
 }
 
 void can_on_packet_heartbeat(uint8_t src,const uint8_t *data,uint8_t dlc)

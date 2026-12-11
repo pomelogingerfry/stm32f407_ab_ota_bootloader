@@ -275,6 +275,17 @@ void can_core_rx_poll(CanNode_ts *node)
         else if(type==CAN_TYPE_ACK)handle_ack(node,&f);
         else if(type==CAN_TYPE_HEARTBEAT)
         {can_on_packet_heartbeat(CAN_ID_GET_SRC(f.id),f.data,f.dlc);}
+        else if(type==CAN_TYPE_CTRL)
+        {
+            uint8_t cmd_data[4];
+
+            if(f.dlc >= 4)
+            {
+                cmd_data[0] = f.data[2];
+                cmd_data[1] = f.data[3];
+                can_on_packet_received(CAN_ID_GET_SRC(f.id), cmd_data, 2);
+            }
+        }
     }
 
     uint32_t now=can_port_get_tick();
