@@ -143,6 +143,33 @@ typedef struct
 
 AdcStat_t adcStat;
 
+#define ADC_EXPECT_RATE_HZ     1000U
+#define ADC_RATE_TOL_PCT       15U
+#define ADC_RATE_LO            (ADC_EXPECT_RATE_HZ * (100U - ADC_RATE_TOL_PCT) / 100U)
+#define ADC_RATE_HI            (ADC_EXPECT_RATE_HZ * (100U + ADC_RATE_TOL_PCT) / 100U)
+#define ADC_ALARM_TRIG_CNT     3U
+#define ADC_ALARM_CLEAR_CNT    3U
+
+typedef enum
+{
+  ADC_STATE_OK = 0,
+  ADC_STATE_LOW = 1,
+  ADC_STATE_HIGH = 2
+} AdcRateState_t;
+
+typedef struct
+{
+  AdcRateState_t state;
+  uint32_t badCnt;
+  uint32_t goodCnt;
+  uint32_t alarmCnt;
+  uint32_t lastRate;
+} AdcRateMon_t;
+
+AdcRateMon_t adcRateMon;
+
+uint8_t AdcRate_Check(uint32_t rate);
+
 void StartAdcTask(void *argument);
 
 /* USER CODE END PV */
@@ -288,6 +315,92 @@ void otarx_notify(const uint8_t *data, uint16_t len)
         Log_Printf("[CAN] cmd %d queued, param=%lu\r\n",
             (int)cmd.type, (unsigned long)cmd.param0);
     }
+}
+
+uint8_t AdcRate_Check(uint32_t rate)
+{
+    AdcRateState_t now;
+    uint8_t alarmEvent = 0;
+
+    adcRateMon.lastRate = rate;
+
+    if(rate < ADC_RATE_LO)
+    {
+        now = ADC_STATE_LOW;
+    }
+    else if(rate > ADC_RATE_HI)
+    {
+        now = ADC_STATE_HIGH;
+    }
+    else
+    {
+        now = ADC_STATE_OK;
+    }
+
+    if(now == ADC_STATE_OK)
+    {
+        adcRateMon.badCnt = 0;
+        adcRateMon.goodCnt++;
+
+        if(adcRateMon.state != ADC_STATE_OK &&
+           adcRateMon.goodCnt >= ADC_ALARM_CLEAR_CNT)
+        {
+            Log_Printf("\r\n");
+            Log_Printf("------------------------------------------\r\n");
+            Log_Printf("|  [ADC] ALARM CLEARED                   |\r\n");
+            Log_Printf("|  rate back to normal: %lu/s\r\n",
+                (unsigned long)rate);
+            Log_Printf("------------------------------------------\r\n");
+            adcRateMon.state = ADC_STATE_OK;
+            adcRateMon.goodCnt = 0;
+            alarmEvent = 2;
+        }
+    }
+    else
+    {
+        adcRateMon.goodCnt = 0;
+        adcRateMon.badCnt++;
+
+        if(adcRateMon.state == ADC_STATE_OK &&
+           adcRateMon.badCnt >= ADC_ALARM_TRIG_CNT)
+        {
+            uint8_t rep;
+
+            adcRateMon.state = now;
+            adcRateMon.alarmCnt++;
+            alarmEvent = 1;
+
+            for(rep = 0; rep < 3; rep++)
+            {
+                Log_Printf("\r\n");
+                Log_Printf("##########################################\r\n");
+                Log_Printf("#  [ADC ALARM]  rate %s\r\n",
+                    (now == ADC_STATE_LOW) ? "TOO LOW " : "TOO HIGH");
+                Log_Printf("#  current: %lu/s   expect: %lu/s\r\n",
+                    (unsigned long)rate,
+                    (unsigned long)ADC_EXPECT_RATE_HZ);
+                Log_Printf("#  valid range: %lu ~ %lu /s\r\n",
+                    (unsigned long)ADC_RATE_LO,
+                    (unsigned long)ADC_RATE_HI);
+                Log_Printf("#  half=%lu full=%lu ovf=%lu\r\n",
+                    (unsigned long)adcStat.halfCnt,
+                    (unsigned long)adcStat.fullCnt,
+                    (unsigned long)adcStat.overflowCnt);
+                Log_Printf("##########################################\r\n");
+
+                if(rep < 2)
+                {
+                    osDelay(50);
+                }
+            }
+        }
+        else if(adcRateMon.state != ADC_STATE_OK && adcRateMon.state != now)
+        {
+            adcRateMon.state = now;
+        }
+    }
+
+    return alarmEvent;
 }
 
 /* USER CODE END 0 */
@@ -723,6 +836,110 @@ void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *hadc)
 
 /* USER CODE END 4 */
 
+void vAssertFailed(const char *pcFile, unsigned long ulLine)
+{
+  uint16_t n = 0;
+
+  __disable_irq();
+
+  HAL_UART_Transmit(&huart3, (uint8_t *)"\r\n", 2, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\n", 44, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"@  FreeRTOS ASSERT FAILED\r\n", 29, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"@  file: ", 9, 100);
+
+  if(pcFile != NULL)
+  {
+    const char *base = pcFile;
+    const char *p;
+
+    for(p = pcFile; *p != 0; p++)
+    {
+      if(*p == '/' || *p == '\\')
+      {
+        base = p + 1;
+      }
+    }
+
+    while(base[n] != 0 && n < 32)
+    {
+      n++;
+    }
+    HAL_UART_Transmit(&huart3, (uint8_t *)base, n, 100);
+  }
+
+  HAL_UART_Transmit(&huart3, (uint8_t *)"\r\n@  line: ", 12, 100);
+
+  {
+    char numBuf[12];
+    uint8_t idx = 0;
+    unsigned long v = ulLine;
+
+    if(v == 0)
+    {
+      numBuf[idx++] = '0';
+    }
+    else
+    {
+      char tmp[12];
+      uint8_t k = 0;
+
+      while(v > 0 && k < 11)
+      {
+        tmp[k++] = (char)('0' + (v % 10));
+        v /= 10;
+      }
+      while(k > 0)
+      {
+        numBuf[idx++] = tmp[--k];
+      }
+    }
+
+    HAL_UART_Transmit(&huart3, (uint8_t *)numBuf, idx, 100);
+  }
+
+  HAL_UART_Transmit(&huart3, (uint8_t *)"\r\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\n", 44, 100);
+}
+
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+  (void)xTask;
+
+  __disable_irq();
+
+  HAL_UART_Transmit(&huart3, (uint8_t *)"\r\n", 2, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"******************************************\r\n", 44, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"*  FATAL: STACK OVERFLOW  *\r\n", 31, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"*  task: ", 9, 100);
+
+  if(pcTaskName != NULL)
+  {
+    uint16_t n = 0;
+    while(pcTaskName[n] != 0 && n < 16)
+    {
+      n++;
+    }
+    HAL_UART_Transmit(&huart3, (uint8_t *)pcTaskName, n, 100);
+  }
+
+  HAL_UART_Transmit(&huart3, (uint8_t *)"\r\n", 2, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"******************************************\r\n", 44, 100);
+
+  while(1);
+}
+
+void vApplicationMallocFailedHook(void)
+{
+  __disable_irq();
+
+  HAL_UART_Transmit(&huart3, (uint8_t *)"\r\n", 2, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"******************************************\r\n", 44, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"*  FATAL: HEAP MALLOC FAILED  *\r\n", 34, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"*  increase configTOTAL_HEAP_SIZE\r\n", 37, 100);
+  HAL_UART_Transmit(&huart3, (uint8_t *)"******************************************\r\n", 44, 100);
+
+  while(1);
+}
+
 /* USER CODE BEGIN Header_StartDefaultTask */
 /**
   * @brief  Function implementing the defaultTask thread.
@@ -788,6 +1005,7 @@ void StartMonitorTask(void *argument)
   /* USER CODE BEGIN StartMonitorTask */
   static char listBuf[512];
   uint32_t secCnt = 0;
+  uint32_t nextTick = osKernelGetTickCount();
 
   for(;;)
   {
@@ -806,13 +1024,23 @@ void StartMonitorTask(void *argument)
     Log_PrintfNolock("FreeHeap: %u  MinFreeHeap: %u\r\n",
         (unsigned)xPortGetFreeHeapSize(),
         (unsigned)xPortGetMinimumEverFreeHeapSize());
+    Log_PrintfNolock("ADC: %lu/s  state=%s  alarms=%lu\r\n",
+        (unsigned long)adcRateMon.lastRate,
+        (adcRateMon.state == ADC_STATE_OK) ? "OK" :
+        ((adcRateMon.state == ADC_STATE_LOW) ? "LOW" : "HIGH"),
+        (unsigned long)adcRateMon.alarmCnt);
 
     if(logMutexHandle != NULL)
     {
       osMutexRelease(logMutexHandle);
     }
 
-    osDelay(1000);
+    nextTick += 1000U;
+
+    if(osDelayUntil(nextTick) != osOK)
+    {
+      nextTick = osKernelGetTickCount();
+    }
   }
   /* USER CODE END StartMonitorTask */
 }
@@ -973,11 +1201,18 @@ void StartAdcTask(void *argument)
             (unsigned long)adcStat.halfCnt,
             (unsigned long)adcStat.fullCnt);
 
+        AdcRate_Check(processed);
+
         processed = 0;
         sumTemp = 0;
         sumVref = 0;
         cntInHalf = 0;
-        secTick = now;
+        secTick += 1000U;
+
+        if((uint32_t)(now - secTick) >= 1000U)
+        {
+          secTick = now;
+        }
       }
     }
   }

@@ -94,6 +94,10 @@
 #define configTIMER_QUEUE_LENGTH                 10
 #define configTIMER_TASK_STACK_DEPTH             512
 
+/* Stack overflow and malloc failed protection */
+#define configCHECK_FOR_STACK_OVERFLOW           2
+#define configUSE_MALLOC_FAILED_HOOK             1
+
 /* CMSIS-RTOS V2 flags */
 #define configUSE_OS2_THREAD_SUSPEND_RESUME  1
 #define configUSE_OS2_THREAD_ENUMERATE       1
@@ -152,7 +156,14 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 /* Normal assert() semantics without relying on the provision of an assert.h
 header file. */
 /* USER CODE BEGIN 1 */
-#define configASSERT( x ) if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+#define configASSERT( x ) \
+    if ((x) == 0) \
+    { \
+        extern void vAssertFailed(const char *pcFile, unsigned long ulLine); \
+        vAssertFailed(__FILE__, __LINE__); \
+        taskDISABLE_INTERRUPTS(); \
+        for( ;; ); \
+    }
 
 #define traceTASK_SWITCHED_IN()
 #define traceTASK_SWITCHED_OUT()
