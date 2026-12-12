@@ -341,7 +341,7 @@
               <MiscControls></MiscControls>
               <Define>USE_HAL_DRIVER,STM32F407xx,OTA_APP_SIDE,BOOT_OTA_TRANSPORT_CAN</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;../../falsh_parttion;../../hardfault_capture;../IWDG_APP;../../can;../../bootloader/BOOT_OTA;../../bootloader/FLASH_DRIVER;../Middlewares/Third_Party/FreeRTOS/source/include;../Middlewares/Third_Party/FreeRTOS/source/CMSIS_RTOS_V2;../Middlewares/Third_Party/FreeRTOS/source/portable/GCC/ARM_CM4F;..\Drivers\STM32F4xx_HAL_Driver\Src</IncludePath>
+              <IncludePath>../Core/Inc;../App/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include;../../falsh_parttion;../../hardfault_capture;../IWDG_APP;../../can;../../bootloader/BOOT_OTA;../../bootloader/FLASH_DRIVER;../Middlewares/Third_Party/FreeRTOS/source/include;../Middlewares/Third_Party/FreeRTOS/source/CMSIS_RTOS_V2;../Middlewares/Third_Party/FreeRTOS/source/portable/GCC/ARM_CM4F;..\Drivers\STM32F4xx_HAL_Driver\Src</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -521,6 +521,26 @@
                   </Cads>
                 </FileArmAds>
               </FileOption>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Application/App</GroupName>
+          <Files>
+            <File>
+              <FileName>app_log.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/Src/app_log.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_adc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/Src/app_adc.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_cmd.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/Src/app_cmd.c</FilePath>
             </File>
           </Files>
         </Group>

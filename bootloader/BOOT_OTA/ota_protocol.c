@@ -180,6 +180,7 @@ void OTA_Transport_SendFrame(uint8_t cmd,uint16_t seq,
     {
         crc=protocol_CRC32_clac(crc,payload[i]);
     }
+    crc^=0xFFFFFFFFU;
     crc_b[0]=(uint8_t)(crc>>24);
     crc_b[1]=(uint8_t)(crc>>16);
     crc_b[2]=(uint8_t)(crc>>8);
